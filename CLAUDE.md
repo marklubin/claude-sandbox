@@ -20,13 +20,27 @@ Docker-based test harness for orchestrating Claude Code from the outside. Drives
 - Auth via `ANTHROPIC_API_KEY` env var injected at `docker run`
 
 ### First-Run Wizard
-Claude Code shows a setup wizard on first interactive launch. The sequence is:
+Claude Code shows a setup wizard on first interactive launch. The full sequence is:
 1. **Theme picker** → `Enter` (accept default Dark mode)
 2. **API key detection** → `Up`, `Enter` (select "Yes, use this key" — default is "No")
-3. **Security notice** → `Enter`
-4. **Trust workspace** → `Enter` (accept "Yes, I trust this folder")
+3. **Login method** → if API key was rejected, this appears. Select option 2 (Console).
+4. **Security notice** → `Enter`
+5. **Trust workspace** → `Enter` (accept "Yes, I trust this folder")
+
+**Shortcut**: Run a `--bare -p` headless command first to establish auth state, then edit `~/.claude.json`:
+- Move the API key suffix from `customApiKeyResponses.rejected` to `customApiKeyResponses.approved`
+- Set `hasCompletedOnboarding: true`
+
+This reduces the interactive wizard to just the trust dialog (step 5).
+
+**Critical**: If the API key gets into the `rejected` list (from accidentally choosing "No" in the wizard), it will be rejected on all subsequent attempts until you fix `~/.claude.json`.
 
 The wizard does NOT appear in `--bare -p` (headless) mode. `--bare` uses the API key directly without any setup.
+
+### Auth Gotchas
+- `apiKeyHelper` in settings.json + `ANTHROPIC_API_KEY` env var = auth conflict warning. Use one or the other.
+- `--dangerously-skip-permissions` is blocked when running as root. Container must use a non-root user.
+- `claude auth status` returns JSON showing current auth method — useful for debugging.
 
 ### tmux Orchestration
 - `tmux capture-pane -p` returns the rendered terminal buffer as plain text
