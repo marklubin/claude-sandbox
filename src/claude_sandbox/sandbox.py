@@ -57,11 +57,94 @@ class Sandbox:
     def launch_interactive(
         self,
         args: str = "",
-        workdir: str = "/workspace",
+        workdir: str | None = None,
+        skip_wizard: bool = True,
     ) -> None:
-        """Launch Claude Code in interactive mode via tmux."""
-        cmd = f"cd {workdir} && claude --dangerously-skip-permissions {args}"
+        """Launch Claude Code in interactive mode via tmux.
+
+        On first run in a container, Claude Code shows a setup wizard:
+        1. Theme picker → Enter (accept default)
+        2. API key detected → Up, Enter (select "Yes")
+        3. Security notice → Enter
+        4. Trust workspace → Enter
+
+        If skip_wizard=True (default), this method automates through
+        the wizard and waits for the main prompt.
+        """
+        wd = workdir or "/home/sandbox/workspace"
+        cmd = f"cd {wd} && claude --dangerously-skip-permissions {args}"
         self.tmux.start(cmd)
+
+        if skip_wizard:
+            self._navigate_wizard()
+
+    def _navigate_wizard(self, timeout: float = 30) -> None:
+        """Automate through the first-run setup wizard.
+
+        Wizard sequence (Claude Code v2.1.92):
+        1. Theme picker: Enter to accept default (Dark mode)
+        2. API key detection: Up arrow then Enter to select "Yes"
+        3. Security notice: Enter to continue
+        4. Trust workspace: Enter to confirm "Yes, I trust this folder"
+
+        After the wizard, waits for the main prompt (❯).
+        """
+        import time
+        from claude_sandbox.patterns import (
+            WIZARD_THEME, WIZARD_API_KEY, WIZARD_SECURITY,
+            WIZARD_TRUST, PROMPT_READY, WELCOME,
+        )
+
+        # Check if wizard appears (might be skipped if already configured)
+        time.sleep(3)
+        screen = self.tmux.capture()
+        self.recording.add("wizard_check", "", screen)
+
+        # Already at prompt? No wizard needed.
+        if "❯" in screen and "Welcome" in screen:
+            return
+
+        # Step 1: Theme picker
+        try:
+            self.tmux.wait_for(WIZARD_THEME, timeout=10)
+            self.tmux.send_key("Enter")
+            self.recording.add("wizard", "theme: accept default", "")
+            time.sleep(2)
+        except TimeoutError:
+            pass  # May have been skipped
+
+        # Step 2: API key detection — select "Yes" (move up from default "No")
+        try:
+            self.tmux.wait_for(WIZARD_API_KEY, timeout=10)
+            self.tmux.send_key("Up")
+            time.sleep(0.3)
+            self.tmux.send_key("Enter")
+            self.recording.add("wizard", "api_key: accept", "")
+            time.sleep(2)
+        except TimeoutError:
+            pass
+
+        # Step 3: Security notice
+        try:
+            self.tmux.wait_for(WIZARD_SECURITY, timeout=10)
+            self.tmux.send_key("Enter")
+            self.recording.add("wizard", "security: accept", "")
+            time.sleep(2)
+        except TimeoutError:
+            pass
+
+        # Step 4: Trust workspace
+        try:
+            self.tmux.wait_for(WIZARD_TRUST, timeout=10)
+            self.tmux.send_key("Enter")
+            self.recording.add("wizard", "trust: accept", "")
+            time.sleep(3)
+        except TimeoutError:
+            pass
+
+        # Wait for main prompt
+        screen = self.tmux.wait_for(PROMPT_READY, timeout=timeout)
+        self.recording.add("wizard_complete", "", screen)
 
     def prompt(self, text: str, timeout: float = 60) -> str:
         """Send a prompt and wait for response. Returns screen content."""
